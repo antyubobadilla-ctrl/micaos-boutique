@@ -1329,6 +1329,7 @@
             font-size: 14px;
         }
     </style>
+    <link rel="manifest" href="./manifest.json">
 </head>
 <body>
 
@@ -1341,7 +1342,7 @@
     <!-- ==================== VISTA 1: TIENDA ==================== -->
     <div id="view-store">
         <div class="top-bar">
-            Envío gratuito en compras mayores a $1,500 MXN • Ropa &amp; Joyería de Autor
+            MICAOS
         </div>
 
         <header class="store-header">
@@ -2435,6 +2436,14 @@
                 current.filter((o) => o.docId).map((o) => deleteDoc(doc(db, "orders", o.docId)))
             );
         };
+        if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("./sw.js", { scope: "./" })
+      .catch((err) => console.warn("Error al registrar Service Worker:", err));
+  });
+        }
+        
     </script>
 </body>
 </html>
