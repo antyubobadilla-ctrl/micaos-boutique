@@ -1328,6 +1328,52 @@
             color: var(--stone-600);
             font-size: 14px;
         }
+                .auth-tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 18px;
+        }
+
+        .auth-tab-btn {
+            padding: 10px 12px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            border: 1px solid var(--stone-300);
+            background-color: var(--white);
+            color: var(--charcoal);
+            font-weight: 600;
+        }
+
+        .auth-tab-btn.active {
+            background-color: var(--charcoal);
+            color: var(--white);
+            border-color: var(--charcoal);
+        }
+
+        .auth-badge-owner {
+            background-color: var(--sand);
+            border: 1px solid var(--gold);
+            color: var(--charcoal);
+            padding: 10px 12px;
+            font-size: 12px;
+            margin-bottom: 14px;
+            text-align: left;
+        }
+
+        .user-session-pill {
+            font-size: 11px;
+            color: var(--stone-600);
+            background-color: var(--sand);
+            border: 1px solid var(--stone-200);
+            padding: 6px 10px;
+            border-radius: 999px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
     </style>
     <link rel="manifest" href="./manifest.json">
 </head>
