@@ -2186,13 +2186,17 @@
             window.scrollTo(0, 0);
         }
 
-        function deleteProduct(id) {
+                function deleteProduct(id) {
             products = products.filter(p => p.id !== id);
             persistProducts();
             renderInventory();
             renderProducts();
+            if (typeof window.deleteProductFromCloud === 'function') {
+                window.deleteProductFromCloud(id).catch(err => console.warn('Error al borrar en nube:', err));
+            }
             showToast('Producto eliminado del catálogo');
         }
+
 
         function saveProduct(event) {
             event.preventDefault();
@@ -2229,23 +2233,64 @@
             renderProducts();
             resetForm();
         }
+                function saveProduct(event) {
+            event.preventDefault();
+            const editId = document.getElementById('edit-id').value;
+            const name = document.getElementById('p-name').value.trim();
+            const category = document.getElementById('p-category').value;
+            const meta = document.getElementById('p-subtitle').value.trim();
+            const price = Number(document.getElementById('p-price').value);
+            const urlInput = document.getElementById('p-image-url').value.trim();
 
-        function restoreDefaults() {
+            let image = uploadedDataUrl || urlInput;
+            if (!image && editId) {
+                const existing = products.find(item => item.id === Number(editId));
+                image = existing ? existing.image : DEFAULT_PRODUCTS[0].image;
+            }
+            if (!image) {
+                image = category === 'joyeria' ? DEFAULT_PRODUCTS[1].image : DEFAULT_PRODUCTS[0].image;
+            }
+
+            let savedProduct;
+            if (editId) {
+                savedProduct = { id: Number(editId), name, category, meta, price, image };
+                products = products.map(item => item.id === Number(editId)
+                    ? { ...item, ...savedProduct }
+                    : item
+                );
+                showToast('Cambios guardados en la tienda');
+            } else {
+                const nextId = products.length ? Math.max(...products.map(p => p.id)) + 1 : 1;
+                savedProduct = { id: nextId, name, category, meta, price, image };
+                products.push(savedProduct);
+                showToast('Producto agregado a la tienda');
+            }
+
+            persistProducts();
+            renderInventory();
+            renderProducts();
+            resetForm();
+
+            if (typeof window.saveProductToCloud === 'function') {
+                window.saveProductToCloud(savedProduct).catch(err => console.warn('Error al guardar en nube:', err));
+            }
+                }
+                                        
+
+                function restoreDefaults() {
             products = [...DEFAULT_PRODUCTS];
             persistProducts();
             renderInventory();
             renderProducts();
             resetForm();
+            if (typeof window.restoreDefaultProductsInCloud === 'function') {
+                window.restoreDefaultProductsInCloud().catch(err => console.warn('Error al restaurar en nube:', err));
+            }
             showToast('Catálogo inicial restaurado');
         }
-
-        function renderInventory() {
-            const list = document.getElementById('inventory-list');
-            if (products.length === 0) {
-                list.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">No hay productos en el catálogo. Agrega uno arriba.</div>';
-                return;
-            }
-
+function renderInventory() {
+    const list = document.getElementById('inventory-list');
+    if (products.length === 0) { ... }
             list.innerHTML = products.map(p => {
                 const safeName = escapeHtml(p.name);
                 const imgSrc = p.image || createFallbackSvg(p.name, p.category);
@@ -2374,17 +2419,21 @@
     <!-- ==================== CONEXIÓN A CLOUD FIRESTORE ==================== -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-        import {
-            getFirestore,
-            collection,
-            addDoc,
-            onSnapshot,
-            updateDoc,
-            deleteDoc,
-            doc,
-            query,
-            orderBy
-        } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+    getFirestore,
+    collection,
+    addDoc,
+    setDoc,
+    onSnapshot,
+    updateDoc,
+    deleteDoc,
+    doc,
+    query,
+    orderBy,
+    writeBatch
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
 
         const firebaseConfig = {
             apiKey: "AIzaSyB6Ex8Ud0ER7znUEqR-faSZYtKDcqJQWAY",
@@ -2436,6 +2485,70 @@
                 current.filter((o) => o.docId).map((o) => deleteDoc(doc(db, "orders", o.docId)))
             );
         };
+                const productsCol = collection(db, "products");
+        let seededDefaultProducts = false;
+
+        onSnapshot(query(productsCol, orderBy("id", "asc")), async (snapshot) => {
+            if (snapshot.empty && !seededDefaultProducts && Array.isArray(DEFAULT_PRODUCTS) && DEFAULT_PRODUCTS.length > 0) {
+                seededDefaultProducts = true;
+                try {
+                    const batch = writeBatch(db);
+                    DEFAULT_PRODUCTS.forEach((item) => {
+                        batch.set(doc(db, "products", String(item.id)), item);
+                    });
+                    await batch.commit();
+                    return;
+                } catch (e) {
+                    console.warn("No se pudo inicializar el catálogo base en Firestore:", e);
+                }
+            }
+
+            if (!snapshot.empty) {
+                products = snapshot.docs.map((d) => ({
+                    ...d.data(),
+                    id: Number(d.data().id ?? d.id),
+                    price: Number(d.data().price ?? 0)
+                }));
+                try {
+                    window.localStorage.setItem("caro_products", JSON.stringify(products));
+                } catch (e) {
+                    console.warn("No se pudo actualizar respaldo local del catálogo:", e);
+                }
+                if (typeof renderProducts === "function") {
+                    renderProducts();
+                }
+                if (typeof renderInventory === "function") {
+                    renderInventory();
+                }
+            }
+        }, (err) => {
+            console.warn("Escucha en tiempo real de productos pausada o sin permisos:", err);
+        });
+
+        window.saveProductToCloud = async function (productData) {
+            await setDoc(doc(db, "products", String(productData.id)), {
+                ...productData,
+                id: Number(productData.id),
+                price: Number(productData.price)
+            });
+        };
+
+        window.deleteProductFromCloud = async function (productId) {
+            await deleteDoc(doc(db, "products", String(productId)));
+        };
+
+        window.restoreDefaultProductsInCloud = async function () {
+            const snapDocs = (products || []).map((p) => String(p.id));
+            const batch = writeBatch(db);
+            snapDocs.forEach((idStr) => {
+                batch.delete(doc(db, "products", idStr));
+            });
+            (DEFAULT_PRODUCTS || []).forEach((item) => {
+                batch.set(doc(db, "products", String(item.id)), item);
+            });
+            await batch.commit();
+        };
+        
         if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
