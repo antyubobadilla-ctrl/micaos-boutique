@@ -1773,6 +1773,109 @@
     <div id="toast" class="toast"></div>
 
     <script>
+        function getTenDigitPhone(phoneValue) {
+            const digits = String(phoneValue || "").replace(/\D/g, "");
+            return digits.length === 10 ? digits : null;
+        }
+
+        function handleLoginSubmit(event) {
+            event.preventDefault();
+            const rawName = document.getElementById("login-name").value.trim();
+            const rawPhone = document.getElementById("login-phone").value.trim();
+            const pass = document.getElementById("login-owner-password").value;
+            const errorEl = document.getElementById("login-error");
+            errorEl.textContent = "";
+
+            if (isOwnerName(rawName)) {
+                const res = completeOwnerLogin(rawName, pass);
+                if (!res.ok) errorEl.textContent = res.message;
+                return;
+            }
+
+            const existing = registeredUsers.find(
+                (u) => normalizeName(u.name) === normalizeName(rawName)
+            );
+
+            if (!existing) {
+                errorEl.textContent = "Ese nombre no está registrado. Ve a 'Registrarse' para crear tu cuenta.";
+                return;
+            }
+
+            const normalizedPhone = getTenDigitPhone(rawPhone);
+            if (!normalizedPhone) {
+                errorEl.textContent = "Ingresa tu teléfono a exactamente 10 dígitos.";
+                return;
+            }
+
+            const existingDigits = getTenDigitPhone(existing.phone);
+            if (existingDigits && existingDigits !== normalizedPhone) {
+                errorEl.textContent = "El teléfono no coincide con el registrado para este nombre.";
+                return;
+            }
+
+            existing.phone = normalizedPhone;
+            saveRegisteredUsers();
+
+            setActiveSession({
+                role: "customer",
+                name: existing.name,
+                phone: normalizedPhone
+            });
+            showStoreForCustomer();
+            showToast(`¡Hola de nuevo, ${existing.name}!`);
+        }
+
+        function handleRegisterSubmit(event) {
+            event.preventDefault();
+            const rawName = document.getElementById("reg-name").value.trim();
+            const rawPhone = document.getElementById("reg-phone").value.trim();
+            const pass = document.getElementById("reg-owner-password").value;
+            const errorEl = document.getElementById("register-error");
+            errorEl.textContent = "";
+
+            if (isOwnerName(rawName)) {
+                const res = completeOwnerLogin(rawName, pass);
+                if (!res.ok) errorEl.textContent = res.message;
+                return;
+            }
+
+            if (rawName.length < 2) {
+                errorEl.textContent = "Escribe tu nombre completo.";
+                return;
+            }
+
+            const existing = registeredUsers.find(
+                (u) => normalizeName(u.name) === normalizeName(rawName)
+            );
+            if (existing) {
+                errorEl.textContent = "Este nombre ya está registrado. Usa la pestaña 'Iniciar sesión'.";
+                return;
+            }
+
+            const normalizedPhone = getTenDigitPhone(rawPhone);
+            if (!normalizedPhone) {
+                errorEl.textContent = "El número de teléfono debe tener exactamente 10 dígitos.";
+                return;
+            }
+
+            const newUser = {
+                name: rawName,
+                phone: normalizedPhone,
+                createdAt: Date.now()
+            };
+            registeredUsers.push(newUser);
+            saveRegisteredUsers();
+
+            setActiveSession({
+                role: "customer",
+                name: newUser.name,
+                phone: newUser.phone
+            });
+            showStoreForCustomer();
+            showToast(`¡Bienvenida, ${newUser.name}! Tu cuenta quedó registrada.`);
+        }
+
+        
         function initIcons() {
             try {
                 if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -2188,11 +2291,12 @@
                 return;
             }
 
-            const digitsOnly = customerPhone.replace(/\D/g, '');
-            if (digitsOnly.length < 8) {
-                errorEl.textContent = 'Por favor ingresa un número de teléfono válido.';
+                        const normalizedOrderPhone = getTenDigitPhone(customerPhone);
+            if (!normalizedOrderPhone) {
+                errorEl.textContent = 'Por favor ingresa un número de teléfono de exactamente 10 dígitos.';
                 return;
-        }
+            }
+
             const total = cart.reduce((acc, item) => acc + Number(item.price), 0);
             const newOrder = {
                 id: 'PED-' + Math.floor(1000 + Math.random() * 9000),
@@ -2595,92 +2699,7 @@
             return { ok: true };
         }
 
-        function handleLoginSubmit(event) {
-            event.preventDefault();
-            const rawName = document.getElementById("login-name").value.trim();
-            const phone = document.getElementById("login-phone").value.trim();
-            const pass = document.getElementById("login-owner-password").value;
-            const errorEl = document.getElementById("login-error");
-            errorEl.textContent = "";
-
-            if (isOwnerName(rawName)) {
-                const res = completeOwnerLogin(rawName, pass);
-                if (!res.ok) errorEl.textContent = res.message;
-                return;
-            }
-
-            const existing = registeredUsers.find(
-                (u) => normalizeName(u.name) === normalizeName(rawName)
-            );
-
-            if (existing) {
-                const finalPhone = phone || existing.phone || "";
-                if (phone && phone !== existing.phone) {
-                    existing.phone = phone;
-                    saveRegisteredUsers();
-                }
-                setActiveSession({
-                    role: "customer",
-                    name: existing.name,
-                    phone: finalPhone
-                });
-                showStoreForCustomer();
-                showToast(`¡Hola de nuevo, ${existing.name}!`);
-                return;
-            }
-
-            if (phone.replace(/\D/g, "").length < 8) {
-                errorEl.textContent = "Usuario no encontrado. Regístrate o escribe un teléfono válido.";
-                return;
-            }
-
-            const newUser = { name: rawName, phone, createdAt: Date.now() };
-            registeredUsers.push(newUser);
-            saveRegisteredUsers();
-            setActiveSession({ role: "customer", name: newUser.name, phone: newUser.phone });
-            showStoreForCustomer();
-            showToast(`Cuenta creada para ${newUser.name}`);
-        }
-
-        function handleRegisterSubmit(event) {
-            event.preventDefault();
-            const rawName = document.getElementById("reg-name").value.trim();
-            const phone = document.getElementById("reg-phone").value.trim();
-            const pass = document.getElementById("reg-owner-password").value;
-            const errorEl = document.getElementById("register-error");
-            errorEl.textContent = "";
-
-            if (isOwnerName(rawName)) {
-                const res = completeOwnerLogin(rawName, pass);
-                if (!res.ok) errorEl.textContent = res.message;
-                return;
-            }
-
-            if (rawName.length < 2) {
-                errorEl.textContent = "Escribe tu nombre completo.";
-                return;
-            }
-
-            if (phone.replace(/\D/g, "").length < 8) {
-                errorEl.textContent = "Ingresa un número de teléfono válido.";
-                return;
-            }
-
-            const idx = registeredUsers.findIndex(
-                (u) => normalizeName(u.name) === normalizeName(rawName)
-            );
-            const userRecord = { name: rawName, phone, updatedAt: Date.now() };
-            if (idx >= 0) {
-                registeredUsers[idx] = { ...registeredUsers[idx], ...userRecord };
-            } else {
-                registeredUsers.push(userRecord);
-            }
-            saveRegisteredUsers();
-
-            setActiveSession({ role: "customer", name: rawName, phone });
-            showStoreForCustomer();
-            showToast(`¡Bienvenida, ${rawName}! Tus datos quedaron guardados.`);
-        }
+        
 
         function triggerRoleNotification(title, body) {
             showToast(`${title}: ${body}`);
