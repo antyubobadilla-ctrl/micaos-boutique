@@ -1409,6 +1409,11 @@
                     <a href="#" class="brand-logo">CARO</a>
 
                     <div class="nav-actions">
+                    <button type="button" id="btn-account-status" onclick="openAccountModal('login')" class="owner-switch-btn">
+    <i data-lucide="user" style="width:12px;height:12px;"></i>
+    <span id="account-label">Cuenta</span>
+</button>
+
                         <button type="button" id="btn-open-owner" onclick="requestAdminAccess()" class="owner-switch-btn">
                             <i data-lucide="lock" style="width:12px;height:12px;"></i>
                             <span>Panel Dueña</span>
@@ -2073,13 +2078,14 @@
                 showToast('Agrega al menos una prenda o joya primero.');
                 return;
             }
-            document.getElementById('cust-name').value = '';
-            document.getElementById('cust-phone').value = '';
+            document.getElementById('cust-name').value = (activeSession && activeSession.role === 'customer') ? (activeSession.name || '') : '';
+document.getElementById('cust-phone').value = (activeSession && activeSession.role === 'customer') ? (activeSession.phone || '') : '';
             document.getElementById('customer-order-error').textContent = '';
             document.getElementById('customer-order-modal').classList.add('open');
             setTimeout(() => document.getElementById('cust-name').focus(), 80);
         }
 
+        
         async function submitCustomerOrder(event) {
             event.preventDefault();
             const customerName = document.getElementById('cust-name').value.trim();
@@ -2140,7 +2146,7 @@
             safeSetItem('caro_cart', JSON.stringify(cart));
             updateCartUI();
 
-            closeCustomerModal();
+            closeCustomerModal();safeSetItem(CUSTOMER_FOLIO_KEY, newOrder.id);
             if (document.getElementById('cart-drawer').classList.contains('open')) {
                 toggleCart();
             }
@@ -2422,6 +2428,275 @@ function renderInventory() {
             }).join('');
         }
 
+               const OWNER_NAMES = ["carolina", "isabel", "antyu"];
+        const USERS_STORAGE_KEY = "caro_registered_users";
+        const SESSION_STORAGE_KEY = "caro_active_session";
+        const CUSTOMER_FOLIO_KEY = "caro_customer_last_folio";
+
+        let registeredUsers = [];
+        try {
+            registeredUsers = JSON.parse(safeGetItem(USERS_STORAGE_KEY) || "[]") || [];
+        } catch (e) {
+            registeredUsers = [];
+        }
+
+        let activeSession = null;
+        try {
+            activeSession = JSON.parse(safeGetItem(SESSION_STORAGE_KEY) || "null");
+        } catch (e) {
+            activeSession = null;
+        }
+
+        function normalizeName(name) {
+            return String(name || "").trim().toLowerCase();
+        }
+
+        function isOwnerName(name) {
+            return OWNER_NAMES.includes(normalizeName(name));
+        }
+
+        function saveRegisteredUsers() {
+            safeSetItem(USERS_STORAGE_KEY, JSON.stringify(registeredUsers));
+        }
+
+        function setActiveSession(sessionData) {
+            activeSession = sessionData;
+            if (sessionData) {
+                safeSetItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
+            } else {
+                try {
+                    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+                } catch (e) {
+                    delete memoryStorage[SESSION_STORAGE_KEY];
+                }
+            }
+            updateAccountHeaderUI();
+        }
+
+        function updateAccountHeaderUI() {
+            const labelEl = document.getElementById("account-label");
+            if (!labelEl) return;
+            if (!activeSession) {
+                labelEl.textContent = "Entrar / Registro";
+                return;
+            }
+            labelEl.textContent = activeSession.role === "owner"
+                ? `${activeSession.name} (Dueña)`
+                : activeSession.name;
+        }
+
+        function checkOwnerNameInput(mode) {
+            const isLogin = mode === "login";
+            const nameVal = document.getElementById(isLogin ? "login-name" : "reg-name").value;
+            const ownerMatch = isOwnerName(nameVal);
+
+            const passWrap = document.getElementById(isLogin ? "login-owner-pass-wrap" : "reg-owner-pass-wrap");
+            const passInput = document.getElementById(isLogin ? "login-owner-password" : "reg-owner-password");
+            const phoneWrap = document.getElementById(isLogin ? "login-phone-wrap" : "reg-phone-wrap");
+
+            passWrap.classList.toggle("hidden-view", !ownerMatch);
+            phoneWrap.classList.toggle("hidden-view", ownerMatch);
+            passInput.required = ownerMatch;
+            if (!ownerMatch) {
+                passInput.value = "";
+            }
+        }
+
+        function switchAuthMode(mode) {
+            const isLogin = mode === "login";
+            document.getElementById("auth-tab-login").classList.toggle("active", isLogin);
+            document.getElementById("auth-tab-register").classList.toggle("active", !isLogin);
+            document.getElementById("login-account-form").classList.toggle("hidden-view", !isLogin);
+            document.getElementById("register-account-form").classList.toggle("hidden-view", isLogin);
+            document.getElementById("login-error").textContent = "";
+            document.getElementById("register-error").textContent = "";
+            checkOwnerNameInput(mode);
+        }
+
+        function openAccountModal(defaultMode = "login", allowBackdropClose = true) {
+            const modal = document.getElementById("account-auth-modal");
+            modal.dataset.allowBackdropClose = allowBackdropClose ? "true" : "false";
+            switchAuthMode(defaultMode);
+
+            if (activeSession && activeSession.role === "customer") {
+                document.getElementById("login-name").value = activeSession.name || "";
+                document.getElementById("login-phone").value = activeSession.phone || "";
+            } else {
+                document.getElementById("login-name").value = "";
+                document.getElementById("login-phone").value = "";
+            }
+
+            checkOwnerNameInput(defaultMode);
+            modal.classList.add("open");
+            initIcons();
+        }
+
+        function handleAccountBackdrop(event) {
+            const modal = document.getElementById("account-auth-modal");
+            if (event.target.id === "account-auth-modal" && modal.dataset.allowBackdropClose === "true") {
+                modal.classList.remove("open");
+            }
+        }
+
+        function completeOwnerLogin(rawName, passwordInput) {
+            if (String(passwordInput || "").trim() !== OWNER_PASSWORD) {
+                return { ok: false, message: "Contraseña incorrecta para acceso de dueña." };
+            }
+            const cleanName = String(rawName || "").trim();
+            isOwnerAuthenticated = true;
+            setActiveSession({
+                role: "owner",
+                name: cleanName.charAt(0).toUpperCase() + cleanName.slice(1),
+                phone: ""
+            });
+            document.getElementById("account-auth-modal").classList.remove("open");
+            openAdminView();
+            showToast(`Bienvenida, ${activeSession.name}`);
+            return { ok: true };
+        }
+
+        function handleLoginSubmit(event) {
+            event.preventDefault();
+            const rawName = document.getElementById("login-name").value.trim();
+            const phone = document.getElementById("login-phone").value.trim();
+            const pass = document.getElementById("login-owner-password").value;
+            const errorEl = document.getElementById("login-error");
+            errorEl.textContent = "";
+
+            if (isOwnerName(rawName)) {
+                const res = completeOwnerLogin(rawName, pass);
+                if (!res.ok) errorEl.textContent = res.message;
+                return;
+            }
+
+            const existing = registeredUsers.find(
+                (u) => normalizeName(u.name) === normalizeName(rawName)
+            );
+
+            if (existing) {
+                const finalPhone = phone || existing.phone || "";
+                if (phone && phone !== existing.phone) {
+                    existing.phone = phone;
+                    saveRegisteredUsers();
+                }
+                isOwnerAuthenticated = false;
+                setActiveSession({
+                    role: "customer",
+                    name: existing.name,
+                    phone: finalPhone
+                });
+                document.getElementById("account-auth-modal").classList.remove("open");
+                showToast(`¡Hola de nuevo, ${existing.name}!`);
+                return;
+            }
+
+            if (phone.replace(/\D/g, "").length < 8) {
+                errorEl.textContent = "Usuario no encontrado. Regístrate o escribe un teléfono válido.";
+                return;
+            }
+
+            const newUser = { name: rawName, phone, createdAt: Date.now() };
+            registeredUsers.push(newUser);
+            saveRegisteredUsers();
+            isOwnerAuthenticated = false;
+            setActiveSession({ role: "customer", name: newUser.name, phone: newUser.phone });
+            document.getElementById("account-auth-modal").classList.remove("open");
+            showToast(`Cuenta creada para ${newUser.name}`);
+        }
+
+        function handleRegisterSubmit(event) {
+            event.preventDefault();
+            const rawName = document.getElementById("reg-name").value.trim();
+            const phone = document.getElementById("reg-phone").value.trim();
+            const pass = document.getElementById("reg-owner-password").value;
+            const errorEl = document.getElementById("register-error");
+            errorEl.textContent = "";
+
+            if (isOwnerName(rawName)) {
+                const res = completeOwnerLogin(rawName, pass);
+                if (!res.ok) errorEl.textContent = res.message;
+                return;
+            }
+
+            if (rawName.length < 2) {
+                errorEl.textContent = "Escribe tu nombre completo.";
+                return;
+            }
+
+            if (phone.replace(/\D/g, "").length < 8) {
+                errorEl.textContent = "Ingresa un número de teléfono válido.";
+                return;
+            }
+
+            const idx = registeredUsers.findIndex(
+                (u) => normalizeName(u.name) === normalizeName(rawName)
+            );
+            const userRecord = { name: rawName, phone, updatedAt: Date.now() };
+            if (idx >= 0) {
+                registeredUsers[idx] = { ...registeredUsers[idx], ...userRecord };
+            } else {
+                registeredUsers.push(userRecord);
+            }
+            saveRegisteredUsers();
+
+            isOwnerAuthenticated = false;
+            setActiveSession({ role: "customer", name: rawName, phone });
+            document.getElementById("account-auth-modal").classList.remove("open");
+            showToast(`¡Bienvenida, ${rawName}! Tus datos quedaron guardados.`);
+        }
+
+        function triggerRoleNotification(title, body) {
+            showToast(`${title}: ${body}`);
+            try {
+                if ("Notification" in window && Notification.permission === "granted") {
+                    new Notification(title, { body });
+                }
+            } catch (e) {
+                console.warn("Notificación del navegador no disponible:", e);
+            }
+        }
+
+        window.handleCloudOrderChange = function (changeType, orderData) {
+            if (!orderData || !activeSession) return;
+
+            // Notificación EXCLUSIVA para dueñas cuando entra un pedido nuevo
+            if (activeSession.role === "owner") {
+                if (changeType === "added" && orderData.status === "Pendiente") {
+                    triggerRoleNotification(
+                        "Nuevo pedido en CARO",
+                        `${orderData.customerName || "Clienta"} apartó ${orderData.id} por $${Number(orderData.total || 0).toLocaleString("es-MX")} MXN`
+                    );
+                }
+                return;
+            }
+
+            // Notificación EXCLUSIVA para la clienta cuando su pedido cambia de estado
+            if (activeSession.role === "customer" && changeType === "modified") {
+                const lastFolio = safeGetItem(CUSTOMER_FOLIO_KEY);
+                const sameName = normalizeName(orderData.customerName) === normalizeName(activeSession.name);
+                const sameFolio = lastFolio && orderData.id === lastFolio;
+
+                if ((sameFolio || sameName) && (orderData.status === "En preparación" || orderData.status === "Entregado")) {
+                    triggerRoleNotification(
+                        `Tu pedido ${orderData.id}`,
+                        `Estado actualizado: ${orderData.status}`
+                    );
+                }
+            }
+        };
+
+        // Al iniciar la app, si no hay sesión previa, pedir acceso / registro
+        window.addEventListener("DOMContentLoaded", () => {
+            updateAccountHeaderUI();
+            if ("Notification" in window && Notification.permission === "default") {
+                Notification.requestPermission().catch(() => {});
+            }
+            if (!activeSession) {
+                openAccountModal("login", false);
+            }
+        });
+
+        
         renderProducts();
         updateCartUI();
         renderInventory();
@@ -2461,6 +2736,8 @@ import {
         const db = getFirestore(app);
         const ordersCol = collection(db, "orders");
 
+                let isFirstOrdersSnapshot = true;
+
         onSnapshot(query(ordersCol, orderBy("createdAt", "desc")), (snapshot) => {
             window.orders = snapshot.docs.map((d) => ({
                 docId: d.id,
@@ -2474,9 +2751,19 @@ import {
             if (typeof renderOrders === "function") {
                 renderOrders();
             }
+
+            if (!isFirstOrdersSnapshot && typeof window.handleCloudOrderChange === "function") {
+                snapshot.docChanges().forEach((change) => {
+                    if (change.type === "added" || change.type === "modified") {
+                        window.handleCloudOrderChange(change.type, change.doc.data());
+                    }
+                });
+            }
+            isFirstOrdersSnapshot = false;
         }, (err) => {
             console.warn("Escucha en tiempo real de Firestore pausada o sin permisos:", err);
         });
+
 
         window.saveOrderToCloud = async function (orderData) {
             await addDoc(ordersCol, {
